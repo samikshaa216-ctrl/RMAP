@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>R-MAP // Tactical 3D Spatial Reconnaissance & Hazard Console</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Three.js from CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- OrbitControls & PointerLockControls -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/PointerLockControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <!-- Top Tactical Command Bar -->
+  <header class="hud-header">
+    <div class="header-left">
+      <div class="tactical-badge">R-MAP</div>
+      <div class="system-title">
+        <h1>REAL-TIME ROBOTIC MAPPING & HAZARD VISUALIZATION</h1>
+        <span class="sub-title">TACTICAL TELE-EXPLORATION INTERFACE // ROS 2 BACKBONE</span>
+      </div>
+    </div>
+
+    <!-- Mode Selector Switches -->
+    <div class="mode-selector">
+      <button id="btn-mode-offline" class="mode-btn active">
+        <span class="icon">📁</span> MODE A: OFFLINE RECON
+      </button>
+      <button id="btn-mode-live" class="mode-btn">
+        <span class="pulse-indicator"></span> MODE B: LIVE ROBOT
+      </button>
+    </div>
+
+    <div class="header-actions">
+      <button id="btn-run-demo" class="action-btn demo-btn" title="Run Instant Test Demo">
+        ⚡ LOAD DEMO ROOM
+      </button>
+      <label class="action-btn upload-btn">
+        <span>📤 UPLOAD VIDEO</span>
+        <input type="file" id="video-upload-input" accept="video/mp4,video/avi,video/mov" style="display:none" />
+      </label>
+      <button id="btn-toggle-render-style" class="action-btn render-style-btn" title="Toggle Solid 3D Mesh vs Point Cloud">
+        🏛️ RENDER: SOLID MESH
+      </button>
+      <button id="btn-toggle-camera-mode" class="action-btn mode-toggle-btn" title="Toggle First-Person vs Orbit View">
+        🎥 VIEW: FIRST-PERSON
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Viewport Layout -->
+  <main class="console-body">
+    <!-- Left Panel: Scene Metadata & Semantic Objects -->
+    <aside class="sidebar sidebar-left">
+      <div class="panel-card">
+        <div class="panel-header">
+          <span class="panel-icon">🌐</span>
+          <h3>SPATIAL RECON METRICS</h3>
+        </div>
+        <div class="panel-content">
+          <div class="metric-row">
+            <span class="metric-label">ACTIVE SCENE:</span>
+            <span id="metric-scene-id" class="metric-val highlight">NONE</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">3D SURFACE FACES:</span>
+            <span id="metric-faces" class="metric-val highlight">0</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">MESH VERTICES:</span>
+            <span id="metric-points" class="metric-val">0</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">VOXEL RESOLUTION:</span>
+            <span id="metric-voxel" class="metric-val">5.0 cm</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">BOUNDING VOLUME:</span>
+            <span id="metric-bounds" class="metric-val">-- x -- x -- m</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card flex-grow">
+        <div class="panel-header">
+          <span class="panel-icon">🏷️</span>
+          <h3>AI 3D OBJECT GROUNDING (YOLO)</h3>
+          <span id="object-count-badge" class="badge">0</span>
+        </div>
+        <div class="panel-content scrollable">
+          <div id="objects-list" class="objects-container">
+            <div class="empty-state">No objects detected. Upload a video or load demo.</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center: 3D Viewport with HUD Overlays -->
+    <section class="viewport-container" id="viewport-container">
+      <canvas id="three-canvas"></canvas>
+
+      <!-- Center Reticle / Crosshair -->
+      <div class="tactical-crosshair" id="crosshair">
+        <div class="reticle-dot"></div>
+        <div class="reticle-circle"></div>
+      </div>
+
+      <!-- Instructions & Click-to-Enter Overlay -->
+      <div class="instructions-overlay" id="instructions-overlay">
+        <div class="instruction-box">
+          <h2>ENTER 3D DIGITAL TWIN</h2>
+          <p class="instruction-lead">Click anywhere to engage first-person camera control</p>
+          <div class="keys-guide">
+            <div class="key-item"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move (Walk / Strafe)</div>
+            <div class="key-item"><kbd>MOUSE</kbd> Aim & Look Around</div>
+            <div class="key-item"><kbd>SPACE</kbd> Rise / Elevate</div>
+            <div class="key-item"><kbd>SHIFT</kbd> Sprint / Fast Travel</div>
+            <div class="key-item"><kbd>ESC</kbd> Release Cursor</div>
+          </div>
+          <button id="btn-enter-view" class="enter-btn">▶ ENGAGE OPERATOR VIEW</button>
+        </div>
+      </div>
+
+      <!-- Processing Modal Overlay -->
+      <div class="processing-modal" id="processing-modal" style="display: none;">
+        <div class="modal-content">
+          <div class="radar-spinner"></div>
+          <h3 id="proc-stage-title">PROCESSING RECONNAISSANCE VIDEO</h3>
+          <p id="proc-stage-desc">Extracting keyframes and generating AI depth maps...</p>
+          <div class="progress-bar-container">
+            <div class="progress-bar-fill" id="proc-progress-fill" style="width: 0%;"></div>
+          </div>
+          <div class="progress-pct" id="proc-progress-pct">0%</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Panel: Multi-Hazard Telemetry HUD -->
+    <aside class="sidebar sidebar-right">
+      <!-- Live Robot Telemetry Status -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <span class="panel-icon">🤖</span>
+          <h3>ROBOT LINK STATUS</h3>
+          <span id="telemetry-status-badge" class="badge badge-success">OFFLINE MODE</span>
+        </div>
+        <div class="panel-content">
+          <div class="metric-row">
+            <span class="metric-label">ROS 2 NODE:</span>
+            <span id="ros-node-val" class="metric-val">STANDBY</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">LIDAR SENSOR:</span>
+            <span id="lidar-val" class="metric-val">360° RPLiDAR A1</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">ROBOT HEADING:</span>
+            <span id="heading-val" class="metric-val">0.0°</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-label">BATTERY:</span>
+            <span id="battery-val" class="metric-val">94%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Gas / Hazardous Air Quality -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <span class="panel-icon">☣️</span>
+          <h3>MQ-2 GAS & SMOKE HAZARD</h3>
+          <span id="gas-status-badge" class="badge badge-safe">SAFE</span>
+        </div>
+        <div class="panel-content">
+          <div class="gas-display">
+            <div class="gas-reading">
+              <span id="gas-ppm-val">210.0</span> <span class="unit">PPM</span>
+            </div>
+            <div class="hazard-meter">
+              <div class="hazard-bar" id="gas-hazard-bar" style="width: 25%;"></div>
+            </div>
+            <div class="meter-labels">
+              <span>0 (CLEAN)</span>
+              <span>350 (WARN)</span>
+              <span>650+ (LETHAL)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AMG8833 Thermal IR Matrix (8x8 Grid) -->
+      <div class="panel-card">
+        <div class="panel-header">
+          <span class="panel-icon">🌡️</span>
+          <h3>THERMAL IR MATRIX (8x8 GRID)</h3>
+          <span id="thermal-status-badge" class="badge badge-safe">26.4°C</span>
+        </div>
+        <div class="panel-content">
+          <div class="thermal-grid-container">
+            <div id="thermal-grid" class="thermal-grid">
+              <!-- 64 dynamic colored cells -->
+            </div>
+          </div>
+          <div class="thermal-legend">
+            <div class="metric-row">
+              <span class="metric-label">MAX SURFACE TEMP:</span>
+              <span id="thermal-max-val" class="metric-val highlight">26.8 °C</span>
+            </div>
+            <div class="metric-row">
+              <span class="metric-label">AVERAGE AMBIENT:</span>
+              <span id="thermal-avg-val" class="metric-val">25.9 °C</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tactical Hazard Alerts Stream -->
+      <div class="panel-card flex-grow">
+        <div class="panel-header">
+          <span class="panel-icon">⚠️</span>
+          <h3>TACTICAL EVENT LOG</h3>
+        </div>
+        <div class="panel-content scrollable">
+          <ul id="alerts-list" class="alerts-stream">
+            <li class="alert-item alert-info">
+              <span class="alert-time">SYS</span> R-MAP Console initialized in nominal state.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Bottom Coordinates & FPS Telemetry Bar -->
+  <footer class="hud-footer">
+    <div class="footer-left">
+      <span class="status-dot"></span> OPERATOR POSITION: 
+      <span id="coord-x" class="coord">X: 0.00m</span> 
+      <span id="coord-y" class="coord">Y: 1.60m</span> 
+      <span id="coord-z" class="coord">Z: 0.00m</span>
+    </div>
+    <div class="footer-center">
+      <span>CONTROLS: [W/A/S/D] WALK | [MOUSE] AIM | [SPACE] UP | [ESC] UNLOCK</span>
+    </div>
+    <div class="footer-right">
+      <span>RENDERER: WEBGL (HARDWARE ACCELERATED)</span>
+      <span id="fps-counter" class="fps">60 FPS</span>
+    </div>
+  </footer>
+
+  <!-- Main Application Scripts -->
+  <script src="js/viewer.js"></script>
+  <script src="js/telemetry.js"></script>
+</body>
+</html>
